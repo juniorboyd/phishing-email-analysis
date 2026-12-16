@@ -1,54 +1,56 @@
-# Phishing Email Analysis
+# การวิเคราะห์อีเมล Phishing (Phishing Email Analysis)
 
-Hands-on analysis of **3 real-world phishing emails** taken from the public research dataset [rf-peixoto/phishing_pot](https://github.com/rf-peixoto/phishing_pot) (real phishing samples collected via honeypots). Each email is investigated the way a Tier 1 SOC analyst would triage a user-reported phish: headers, authentication, body, links, attachments, IOCs, verdict and response actions.
+🇬🇧 [English version](README.en.md)
 
-> Analysis performed with AI assistance (Claude), reviewed by the repository owner.
+วิเคราะห์ **อีเมล phishing จริง 3 ฉบับ** จากชุดข้อมูลวิจัยสาธารณะ [rf-peixoto/phishing_pot](https://github.com/rf-peixoto/phishing_pot) ซึ่งเก็บอีเมลหลอกลวงจริงผ่าน honeypot แต่ละฉบับวิเคราะห์ตามขั้นตอนที่ SOC Analyst ระดับ Tier 1 ใช้คัดกรองอีเมลที่ผู้ใช้รายงานเข้ามา ได้แก่ header, การยืนยันตัวตนของผู้ส่ง, เนื้อหา, ลิงก์, ไฟล์แนบ, IOC, การตัดสินผล และแนวทางรับมือ
 
-> All samples were handled **safely**: parsed only as text with Python's `email` module (never opened in an email client), no links were clicked or visited, attachments were never opened or rendered (only decoded to bytes, hashed and inspected statically), nothing was submitted to any scanning service, and every indicator in these reports is **defanged** (e.g. `hxxps://evil[.]com`). No `.eml` files or attachments are stored in this repository.
+> วิเคราะห์โดยมี AI (Claude) ช่วย และผ่านการรีวิวโดยเจ้าของ repository
 
-## Tools
+> **จัดการตัวอย่างอย่างปลอดภัย:** อ่านอีเมลเป็นข้อความด้วยโมดูล `email` ของ Python เท่านั้น (ไม่เปิดในโปรแกรมอีเมล) ไม่คลิกหรือเข้าลิงก์ใดๆ ไม่เปิดไฟล์แนบ (แค่ถอดรหัสเป็น bytes คำนวณ hash และตรวจโครงสร้างแบบ static) ไม่ส่งอะไรเข้าบริการสแกน และทุก IOC ในรายงานถูก **defang** แล้ว (เช่น `hxxps://evil[.]com`) ใน repo นี้ไม่มีไฟล์ `.eml` หรือไฟล์แนบเก็บไว้
 
-| Tool | Used for |
-|---|---|
-| Python 3 `email` module | Parsing headers, walking MIME parts, decoding Base64 / Quoted-Printable / encoded-word headers |
-| Python `hashlib` | SHA256 of each `.eml` file and each decoded attachment (no attachment was ever opened) |
-| Python (`re`, `zlib`, `html.parser`) | Extracting links (displayed text vs real `href`), and statically reading PDF objects (link annotations, JavaScript/auto-action keywords, metadata) |
-| [AbuseIPDB](https://www.abuseipdb.com/) | Reputation / ownership of originating and relay IPs (lookup only) |
-| [urlscan.io](https://urlscan.io/) domain pages | Existing knowledge about link domains: age, hosting, WHOIS (lookup only — **no URL was submitted for scanning**) |
+## สรุปผล 3 กรณี
 
-VirusTotal was **not** used: its web interface returned no readable content without JavaScript in this environment, so every VirusTotal field in the reports is marked "Not checked". DNS lookups of DMARC policies were also not available and are marked "Not checked".
-
-## Methodology
-
-1. **Collect safely** – Fetch candidate `.eml` files from the dataset, survey them (date, sender, subject, attachments) with a script, pick one per theme, compute its SHA256, and parse it only as text.
-2. **Header analysis** – Compare From / Return-Path / Reply-To / Sender, trace the `Received` chain bottom-up to the originating IP, read `Authentication-Results` / `Received-SPF` / `DKIM-Signature` (SPF, DKIM, DMARC) and check the Message-ID domain.
-3. **Content analysis** – Identify the social-engineering pretext, decode encoded body parts, compare link text with the real `href`, and inspect attachments statically (hash, true file type, internal structure) without opening them.
-4. **IOC enrichment** – Look up IPs on AbuseIPDB and link domains on urlscan.io domain pages; record only what each lookup actually showed, otherwise mark "Not checked".
-5. **Verdict & response** – Classify (Malicious / Suspicious / Benign), map to MITRE ATT&CK, and write SOC containment actions plus detection ideas.
-
-## Case Summary
-
-| ID | Theme | Verdict | Key indicator |
+| ID | ประเภท | ผลตัดสิน | หลักฐานสำคัญ |
 |---|---|---|---|
-| [PHISH-001](PHISH-001.md) | Credential phishing – fake "easybank" 2FA security check (`email/sample-12840.eml`) | Malicious | Bank display name sent from an ISP mailbox at `melita[.]com` (SPF/DKIM/DMARC pass); button links to shortener `hxxps://eshort[.]net/KiWQa` |
-| [PHISH-002](PHISH-002.md) | Brand impersonation – fake Ledger "urgent firmware update" via the Alchemer survey platform (`email/sample-12793.eml`) | Malicious | "Ledger" from `noreply[@]alchemer[.]com`; "Update Now" → ~2-month-old domain `nanosplus[.]at`; all footer links are `#` |
-| [PHISH-003](PHISH-003.md) | Malicious PDF attachment – Banco do Brasil tax-refund lure (malware delivery suspected, payload not retrieved) (`email/sample-11851.eml`) | Malicious | Image-only IronPdf PDF (SHA256 `a105d045…6c14`) linking to `palspdsadpldpds[.]z13[.]web[.]core[.]windows[.]net`; 5 related samples found |
+| [PHISH-001](PHISH-001.md) | ขโมยรหัสผ่าน: ปลอมเป็นธนาคาร easybank ให้ "ตรวจสอบ 2FA" (`email/sample-12840.eml`) | Malicious | ใช้ชื่อธนาคารแต่ส่งจากกล่องอีเมลของผู้ให้บริการอินเทอร์เน็ต `melita[.]com` (SPF/DKIM/DMARC ผ่านทั้งหมด) ปุ่มลิงก์ไปที่ตัวย่อ URL `hxxps://eshort[.]net/KiWQa` |
+| [PHISH-002](PHISH-002.md) | แอบอ้างแบรนด์: ปลอมเป็น Ledger ให้ "อัปเดต firmware ด่วน" ส่งผ่านแพลตฟอร์มแบบสอบถาม Alchemer (`email/sample-12793.eml`) | Malicious | ชื่อ "Ledger" แต่ส่งจาก `noreply[@]alchemer[.]com` ปุ่ม "Update Now" ไปโดเมนอายุราว 2 เดือน `nanosplus[.]at` ลิงก์ท้ายอีเมลทุกอันเป็น `#` |
+| [PHISH-003](PHISH-003.md) | PDF แนบอันตราย: หลอกเรื่องคืนภาษีของ Banco do Brasil (สงสัยว่าเป็นการแพร่มัลแวร์ แต่ไม่ได้ดึง payload มาตรวจ) (`email/sample-11851.eml`) | Malicious | PDF ที่สร้างด้วย IronPdf มีแค่รูปภาพ (SHA256 `a105d045…6c14`) ลิงก์ไป `palspdsadpldpds[.]z13[.]web[.]core[.]windows[.]net` และพบตัวอย่างในแคมเปญเดียวกันอีก 5 ฉบับ |
 
-Report template: [TEMPLATE.md](TEMPLATE.md) · Step-by-step guide (Thai): [GUIDE-TH.md](GUIDE-TH.md)
+## เครื่องมือที่ใช้
 
-## Skills Demonstrated
+| เครื่องมือ | ใช้ทำอะไร |
+|---|---|
+| โมดูล `email` ของ Python 3 | อ่าน header, แยกส่วน MIME, ถอดรหัส Base64 / Quoted-Printable / header ที่เข้ารหัส |
+| `hashlib` ของ Python | คำนวณ SHA256 ของไฟล์ `.eml` และไฟล์แนบที่ถอดรหัสแล้ว (ไม่เปิดไฟล์แนบเลย) |
+| Python (`re`, `zlib`, `html.parser`) | ดึงลิงก์ (เทียบข้อความที่แสดงกับ `href` จริง) และอ่านโครงสร้าง PDF แบบ static (ลิงก์, คำสั่ง JavaScript/auto-action, metadata) |
+| [AbuseIPDB](https://www.abuseipdb.com/) | ตรวจชื่อเสียงและเจ้าของ IP ต้นทางและ IP ที่ส่งต่อ (ค้นหาอย่างเดียว) |
+| หน้าโดเมนของ [urlscan.io](https://urlscan.io/) | ข้อมูลที่มีอยู่แล้วของโดเมนในลิงก์ เช่น อายุ, โฮสติ้ง, WHOIS (ค้นหาอย่างเดียว **ไม่ได้ส่ง URL ไปสแกน**) |
 
-- Email header forensics (Received chain, originating IP, sender spoofing indicators)
-- Email authentication: SPF, DKIM, DMARC interpretation
-- Social-engineering and brand-impersonation recognition
-- Safe handling of malicious samples (text-only viewing, hashing, defanging)
-- Decoding Base64 / Quoted-Printable content and extracting links with Python
-- Static PDF triage (link annotations, JavaScript / auto-action checks, metadata) without opening the file
-- Threat-intelligence enrichment with AbuseIPDB and urlscan.io lookups, and campaign pivoting across related samples
-- IOC extraction and documentation
-- MITRE ATT&CK mapping (T1566.001 / T1566.002 / T1656 / T1204.001)
-- Writing incident-style reports with containment and detection recommendations
+**ไม่ได้ใช้ VirusTotal** เพราะหน้าเว็บไม่แสดงข้อมูลในสภาพแวดล้อมที่ใช้วิเคราะห์ ช่อง VirusTotal ในรายงานจึงระบุว่า "Not checked" และการตรวจนโยบาย DMARC ผ่าน DNS ก็ทำไม่ได้เช่นกัน
 
-## Disclaimer
+## ขั้นตอนการวิเคราะห์
 
-Samples belong to the [phishing_pot](https://github.com/rf-peixoto/phishing_pot) project and are used for educational, defensive purposes only. Personal data (recipient addresses, names) is redacted in all reports.
+1. **เก็บตัวอย่างอย่างปลอดภัย:** ดึงไฟล์ `.eml` จากชุดข้อมูล สำรวจด้วยสคริปต์ (วันที่ ผู้ส่ง หัวเรื่อง ไฟล์แนบ) เลือกประเภทละ 1 ฉบับ คำนวณ SHA256 แล้วอ่านเป็นข้อความเท่านั้น
+2. **วิเคราะห์ header:** เทียบ From / Return-Path / Reply-To / Sender ไล่ `Received` จากล่างขึ้นบนเพื่อหา IP ต้นทาง อ่านผล SPF, DKIM, DMARC และตรวจโดเมนใน Message-ID
+3. **วิเคราะห์เนื้อหา:** หาเทคนิคหลอกลวงทางจิตวิทยา (social engineering) ถอดรหัสเนื้อหา เทียบข้อความลิงก์กับ `href` จริง และตรวจไฟล์แนบแบบ static โดยไม่เปิด
+4. **ตรวจ IOC เพิ่มเติม:** ค้น IP ใน AbuseIPDB และโดเมนใน urlscan.io บันทึกเฉพาะผลที่เห็นจริง ถ้าตรวจไม่ได้ให้ระบุว่า "Not checked"
+5. **ตัดสินผลและแนวทางรับมือ:** จัดประเภท (Malicious / Suspicious / Benign) จับคู่กับ MITRE ATT&CK แล้วเขียนแนวทางรับมือสำหรับ SOC และไอเดียการตรวจจับ
+
+ไฟล์อื่นๆ: [TEMPLATE.md](TEMPLATE.md) (แม่แบบรายงาน) · [GUIDE-TH.md](GUIDE-TH.md) (คู่มือทำทีละขั้นตอน)
+
+## ทักษะที่แสดง
+
+- วิเคราะห์ header อีเมล (เส้นทาง Received, IP ต้นทาง, สัญญาณการปลอมผู้ส่ง)
+- อ่านและตีความผล SPF, DKIM, DMARC
+- จับเทคนิค social engineering และการแอบอ้างแบรนด์
+- จัดการตัวอย่างอันตรายอย่างปลอดภัย (อ่านเป็นข้อความ, คำนวณ hash, defang)
+- ถอดรหัสเนื้อหา Base64 / Quoted-Printable และดึงลิงก์ด้วย Python
+- ตรวจ PDF แบบ static (ลิงก์, JavaScript, auto-action, metadata) โดยไม่เปิดไฟล์
+- หาข้อมูลภัยคุกคามเพิ่มเติมด้วย AbuseIPDB และ urlscan.io และโยงหาตัวอย่างอื่นในแคมเปญเดียวกัน
+- ดึงและบันทึก IOC
+- จับคู่กับ MITRE ATT&CK (T1566.001 / T1566.002 / T1656 / T1204.001)
+- เขียนรายงานเหตุการณ์พร้อมแนวทางรับมือและการตรวจจับ
+
+## ข้อสงวนสิทธิ์
+
+ตัวอย่างอีเมลเป็นของโปรเจค [phishing_pot](https://github.com/rf-peixoto/phishing_pot) ใช้เพื่อการศึกษาและการป้องกันเท่านั้น ข้อมูลส่วนบุคคล (อีเมลผู้รับ ชื่อ) ถูกปิดบังในทุกรายงาน
